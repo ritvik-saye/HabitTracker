@@ -46,8 +46,8 @@ function loadState() {
  }
  return state;
 }
-let db;try{db=loadState()}catch{document.querySelector('main').textContent='Orbit needs access to browser storage to open your planner. Check your browser’s site data settings and reload.';throw Error('Planner storage unavailable');}
-function save(){try{localStorage.setItem(STORE,JSON.stringify(db));return true;}catch{db=loadState();toast('Could not save. Your browser storage may be full.');render();return false;}}
+let db;try{db=loadState()}catch(err){document.querySelector('main').textContent=(err instanceof SyntaxError||err?.message==='Invalid planner data')?'Orbit couldn’t read your saved planner data. It has been left untouched in this browser’s storage.':'Orbit needs access to browser storage to open your planner. Check your browser’s site data settings and reload.';throw Error('Planner storage unavailable');}
+function save(){try{localStorage.setItem(STORE,JSON.stringify(db));return true;}catch{try{db=loadState();}catch{}toast('Could not save. Your browser storage may be full.');render();return false;}}
 const pages={habits:['Habit Tracker','calendar'],budget:['Budget Tracker','wallet'],journal:['Journal','book']};
 let tab=pages[location.hash.slice(1)]?location.hash.slice(1):'habits',month=key().slice(0,7),day=null,period=key().slice(0,7);
 let txQuery='',txType='all',txMonth='all',txOrder='new',journalQuery='',journalMonth='all',promptIndex=0,opening=false;
@@ -83,7 +83,7 @@ function hero() {
    <div class="hero-grid" aria-hidden="true"></div>
    <div class="issue-date"><span>${fmt(today,{weekday:'long'})}</span><time datetime="${today}">${fmt(today,{day:'numeric',month:'long',year:'numeric'})}</time></div>
    <img class="wordmark" src="wordmark.svg" alt="Orbit">
-   <button class="disc" data-act="${page.action}"><span>${page.words[0]}<br>${page.words[1]}</span><span class="disc-plus" aria-hidden="true">+</span></button>
+   <button class="disc${page.words.some(w=>w.length>7)?' long':''}" data-act="${page.action}"><span>${page.words[0]}<br>${page.words[1]}</span><span class="disc-plus" aria-hidden="true">+</span></button>
    <div class="hero-foot"><h1>${page.title}</h1><button class="jump" data-act="workspace"><span class="jump-mark" aria-hidden="true">↓</span>${page.jump}</button></div>
  </section>`;
 }
@@ -246,7 +246,7 @@ const actions={prev:()=>changeMonth(monthMove(month,-1)),next:()=>changeMonth(mo
 document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');if(b){ev.preventDefault();actions[b.dataset.act]?.(b.dataset.val,b);}});
 function upsert(list,row){const i=list.findIndex(x=>x.id===row.id);if(i<0)list.unshift(row);else list[i]=row;}
 modal.addEventListener('submit',ev=>{ev.preventDefault();const f=ev.target,data=new FormData(f),get=k=>String(data.get(k)||'').trim(),id=f.dataset.id||uid();for(const el of f.querySelectorAll('input[required],textarea[required]')){if(!el.value.trim()){el.setCustomValidity('Enter a value.');el.reportValidity();return;}}
- if(f.id==='habitForm'){upsert(db.habits,{id,name:get('name'),desc:get('desc'),symbol:get('symbol'),start:get('start'),daily:data.has('daily')});for(const d of Object.keys(db.logs)){if(!forDay(d).some(h=>h.id===id))db.logs[d]=db.logs[d].filter(k=>k!==id);if(!db.logs[d].length)delete db.logs[d];}}
+ if(f.id==='habitForm'){upsert(db.habits,{id,name:get('name'),desc:get('desc'),symbol:get('symbol'),start:get('start'),daily:data.has('daily')});}
  else if(f.id==='txForm'){const cents=Math.round(Number(get('amount'))*100);if(!Number.isSafeInteger(cents)||cents<=0)return;upsert(db.tx,{id,cents,note:get('note'),cat:get('cat'),type:get('type'),date:get('date')});if(!f.dataset.id){txMonth='all';txType='all';txQuery='';period=get('date').slice(0,7);}}
  else if(f.id==='entryForm'){const created=db.journal.find(e=>e.id===id)?.created||Date.now();upsert(db.journal,{id,created,title:get('title'),body:get('body'),mood:get('mood'),date:get('date'),tags:[...new Set(get('tags').split(',').map(t=>t.trim()).filter(Boolean))]});if(!f.dataset.id){journalQuery='';journalMonth='all';}}
  else if(f.id==='settingsForm')db.currency=get('currency');
@@ -256,5 +256,5 @@ modal.addEventListener('cancel',e=>{e.preventDefault();closeModal();});
 modal.addEventListener('click',e=>{if(e.target!==modal)return;const r=modal.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeModal();});
 document.addEventListener('input',e=>{if(e.target.id==='txQuery'){txQuery=e.target.value;$('#txRows').innerHTML=historyRows();}if(e.target.id==='journalQuery'){journalQuery=e.target.value;$('#entries').innerHTML=entryCards();}});
 document.addEventListener('change',e=>{const val=e.target.value;switch(e.target.id){case 'txMonth':txMonth=val;break;case 'txType':txType=val;break;case 'txOrder':txOrder=val;break;case 'journalMonth':journalMonth=val;$('#entries').innerHTML=entryCards();return;case 'period':if(val){period=val;$('#insights').innerHTML=insights();}return;default:return;}$('#txRows').innerHTML=historyRows();});
-window.addEventListener('hashchange',()=>{tab=pages[location.hash.slice(1)]?location.hash.slice(1):'habits';render();});window.addEventListener('storage',e=>{if(e.key===STORE){db=loadState();render();}});
+window.addEventListener('hashchange',()=>{const next=pages[location.hash.slice(1)]?location.hash.slice(1):'habits';if(next!==tab)day=null;tab=next;render();});window.addEventListener('storage',e=>{if(e.key===STORE){try{db=loadState();}catch{return;}render();}});
 $('#settings').innerHTML='<span>Settings</span>'+icon('settings');$('#settings').onclick=settings;render();
